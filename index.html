@@ -138,8 +138,12 @@ input[type=time]::-webkit-calendar-picker-indicator,input[type=date]::-webkit-ca
     <input type="text" id="edLabel" placeholder="مثال: اشرب ماء / مراجعة سريعة" maxlength="40">
 
     <div id="fInterval">
-      <label class="f">كل كم دقيقة؟</label>
-      <input type="number" id="edInterval" min="1" max="720" step="1" value="30" inputmode="numeric">
+      <label class="f">كل قد إيه؟</label>
+      <div class="days" style="margin-bottom:9px">
+        <button class="day on" id="unitMin" onclick="setUnit('min')">دقائق</button>
+        <button class="day" id="unitHr" onclick="setUnit('hr')">ساعات</button>
+      </div>
+      <input type="number" id="edInterval" min="1" max="1440" step="1" value="30" inputmode="numeric">
       <div class="quick" id="qIntervals"></div>
     </div>
 
@@ -247,11 +251,21 @@ function playPattern(id){
 
 /* ---------- rendering ---------- */
 function setTab(s){ tab=s; document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.sec===s)); render(); }
-function fmtInterval(m){ if(m%60===0){ const h=m/60; return h===1?'كل ساعة':'كل '+h+' ساعات'; } return 'كل '+m+' دقيقة'; }
+function fmtInterval(m){
+  if(m%60===0){ const h=m/60;
+    if(h===1) return 'كل ساعة'; if(h===2) return 'كل ساعتين';
+    return h<=10 ? 'كل '+h+' ساعات' : 'كل '+h+' ساعة';
+  }
+  if(m===1) return 'كل دقيقة'; if(m===2) return 'كل دقيقتين';
+  return m<=10 ? 'كل '+m+' دقايق' : 'كل '+m+' دقيقة';
+}
 function nextText(a){
   if(a.sec!=='interval'||!a.next) return '';
   const mins=Math.max(0,Math.round((a.next-Date.now())/60000));
-  return mins<=0?'الآن':(mins<60?'بعد '+mins+' دقيقة':'بعد '+Math.round(mins/60)+' ساعة');
+  if(mins<=0) return 'الآن';
+  if(mins<60) return 'بعد '+(mins===1?'دقيقة':mins===2?'دقيقتين':mins<=10?mins+' دقايق':mins+' دقيقة');
+  const h=Math.round(mins/60);
+  return 'بعد '+(h===1?'ساعة':h===2?'ساعتين':h<=10?h+' ساعات':h+' ساعة');
 }
 function render(){
   const list=document.getElementById('list');
@@ -292,6 +306,21 @@ function renderSounds(sel){
   box.innerHTML=html;
 }
 let chosenSound={type:'builtin',id:'classic'};
+let unit='min';
+function setUnit(u){
+  unit=u;
+  document.getElementById('unitMin').classList.toggle('on',u==='min');
+  document.getElementById('unitHr').classList.toggle('on',u==='hr');
+  const inp=document.getElementById('edInterval');
+  if(u==='hr'){ inp.max=24; if(!(+inp.value>=1&&+inp.value<=24)) inp.value=1; }
+  else { inp.max=1440; if(!(+inp.value>=1&&+inp.value<=1440)) inp.value=30; }
+  renderQuick();
+}
+function renderQuick(){
+  const arr = unit==='hr' ? [1,2,3,4,6,8,12] : [5,10,15,30,45,60,90];
+  const suf = unit==='hr' ? ' ساعة' : ' دقيقة';
+  document.getElementById('qIntervals').innerHTML=arr.map(v=>'<button onclick="document.getElementById(\'edInterval\').value='+v+'">'+v+suf+'</button>').join('');
+}
 function pickSound(type,id){ chosenSound={type,id}; renderSounds(chosenSound); }
 let previewAudio=null;
 function previewCustom(id){ const c=state.custom.find(x=>x.id===id); if(!c) return; stopPreview(); previewAudio=new Audio(c.data); previewAudio.play().catch(()=>toast('مش قادر أشغل النغمة')); }
@@ -313,7 +342,7 @@ function openEditor(id){
   document.getElementById('fInterval').style.display=tab==='interval'?'':'none';
   document.getElementById('fScheduled').style.display=tab==='scheduled'?'':'none';
   document.getElementById('fOnce').style.display=tab==='once'?'':'none';
-  document.getElementById('edInterval').value=a&&a.every?a.every:30;
+  if(a&&a.sec==='interval'&&a.every){ const u=a.unit||(a.every%60===0&&a.every>=60?'hr':'min'); document.getElementById('edInterval').value=(u==='hr'?a.every/60:a.every); setUnit(u); } else { document.getElementById('edInterval').value=30; setUnit('min'); }
   document.getElementById('edTime').value=a&&a.time?a.time:'08:00';
   document.getElementById('edTime2').value=a&&a.time?a.time:'08:00';
   document.getElementById('edSnooze').value=a&&a.snooze?a.snooze:5;
@@ -331,7 +360,9 @@ function saveAlarm(){
   if(!a){ a={id:uid(),sec:tab,on:true,last:null}; state.alarms.push(a); }
   a.label=label; a.sound=Object.assign({},chosenSound); a.snooze=snooze;
   if(tab==='interval'){
-    const every=Math.max(1,Math.min(720,parseInt(document.getElementById('edInterval').value)||30));
+    const v=Math.max(1,parseInt(document.getElementById('edInterval').value)||(unit==='hr'?1:30));
+    const every=unit==='hr' ? Math.min(1440,v*60) : Math.min(1440,v);
+    a.unit=unit;
     if(!a.every||a.every!==every) a.next=Date.now()+every*60000;
     a.every=every;
   } else if(tab==='scheduled'){
@@ -465,7 +496,7 @@ function doInstall(){
 /* ---------- boot ---------- */
 load();
 renderDayButtons();
-document.getElementById('qIntervals').innerHTML=[5,10,15,30,45,60,120].map(m=>'<button onclick="document.getElementById(\'edInterval\').value='+m+'">'+m+' د</button>').join('');
+renderQuick();
 render();
 setInterval(tick, 1000);
 setTimeout(tick, 400);
